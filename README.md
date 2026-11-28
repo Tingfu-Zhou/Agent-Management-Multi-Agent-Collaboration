@@ -2,7 +2,7 @@
 
 一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）插件，演示**管理 Agent + 多个分工不同的子 Agent** 怎么协作：
 
-你给一个关键词，**管理 Agent** 把检索任务同时分派给 **B 站检索 Agent** 和 **YouTube 检索 Agent**；两个子 Agent 各自检索、各汇报 4–5 个视频；管理 Agent 综合比较，选出最值得看的 1–2 个，生成一份带链接的 Markdown 推荐文档交给你。
+输入一个主题，管理 Agent 并行委派 B 站和 YouTube 子 Agent。两个子 Agent 各自筛选并读取至多 3 条视频，管理 Agent 用同一张五项评分卡比较，生成带依据的 Markdown 报告。总分第一且达到 13/20 才推荐，可以没有推荐。中文或中英混合主题会在第一次 YouTube 请求前译为英文。
 
 ```mermaid
 flowchart TD
@@ -13,15 +13,15 @@ flowchart TD
         Y["<b>YouTube 检索 Agent</b>　video-scout-youtube<br/>工具：youtube_search"]
         M -- "① 并行分派" --> B
         M -- "① 并行分派" --> Y
-        B -. "② 汇报 4–5 个视频" .-> M
-        Y -. "② 汇报 4–5 个视频" .-> M
+        B -. "② 汇报入围视频与材料" .-> M
+        Y -. "② 汇报入围视频与材料" .-> M
     end
     B --> BS[(B 站)]
     Y --> YS[(YouTube)]
-    M -- "③ 选出 1–2 个，写成文档" --> D([带链接的推荐文档])
+    M -- "③ 比较评分并写报告" --> D([带链接的推荐文档])
 ```
 
-实际运行的样子（DeepSeek-V4.1-Flash，真实的 B 站和 YouTube 数据）——标题栏里能看到管理 Agent 派出的 2 个子智能体，下方是它的结论和交付的文档：
+旧版界面示例（DeepSeek-V4.1-Flash，真实的 B 站和 YouTube 数据）——标题栏里能看到管理 Agent 派出的 2 个子智能体，下方是它的结论和交付的文档：
 
 ![管理 Agent 派出两个子智能体，汇总后给出推荐并交付文档](docs/screenshot-result.png)
 
@@ -65,29 +65,18 @@ HTTPS_PROXY=http://127.0.0.1:7897
 
 <img src="docs/screenshot-presets.png" alt="模式菜单里的三个预设" width="520">
 
-接下来你会看到管理 Agent 派出 2 个子智能体，两份汇报回来之后给出结论，并在对话里附上文档。整个过程一分钟左右。菜单里的 **B 站检索 Agent** 和 **YouTube 检索 Agent** 就是那两个子 Agent，也可以单独拿来用。
+接下来你会看到管理 Agent 派出 2 个子智能体，两份汇报回来之后给出结论，并在对话里附上文档。菜单里的 **B 站检索 Agent** 和 **YouTube 检索 Agent** 就是那两个子 Agent，也可以单独拿来用。
 
-文档保存在 `<工作区>/video-scout/<关键词>-<时间>.md`。下面是一次真实运行生成的文档的开头（[完整文档](docs/sample-report.md)）：
+文档保存在 `<工作区>/video-scout/<关键词>-<时间>.md`，列出实际中英文检索词、分项得分、入围依据、引用材料及缺失项。[旧版报告示例](docs/sample-report.md) 保留作界面展示。
 
-```markdown
-# 「机器学习入门」视频推荐
+### 如何筛选和比较
 
-> 两个检索 Agent 的工作：哔哩哔哩检索到 10 个、汇报 5 个；YouTube 检索到 10 个、汇报 5 个。管理 Agent 从中精选出 2 个。
+1. **先找近期候选。** B 站保留用户的主题，YouTube 子 Agent 先翻译，再调用搜索接口。例如输入「面向初学者的 LangGraph 教程」，YouTube 可检索 `LangGraph tutorial for beginners`。依次尝试 3、7、30、365、730、1095 天的窗口，近期兴趣候选足够时提前结束。
+2. **核验兴趣和质量。** 对照标题、简介、标签，记录命中的字段。多项兴趣轮流取样，通常每项最多两条，每个平台至多一条探索项。核验详情后按时长过滤（最多 7200 秒，B 站多 P 使用首 P）；超过 3 P 的合集最多一条。B 站候选同时低于 300 播放和 3 条弹幕时淘汰，标题命中至少两项偏好可保留。同一时间档内参考标题命中和弹幕密度；YouTube 没有弹幕，缺失值不作扣分依据。用户明确排除的作者、主题和已看链接也会过滤。
+3. **读取入围材料。** B 站读取详情、首 P 可用字幕、弹幕和热门评论；YouTube 读取详情、可用字幕，有 Data API Key 时也尝试读取公开评论。宿主模型支持图像输入时，B 站尝试附进度条预览图或封面，YouTube 尝试附视频预览缩略图。报告区分读取到的材料和缺失项。每个平台最多核验 40 个身份、深读 3 条。
+4. **决定是否推荐。** 管理 Agent 按信息密度、偏好交集、新颖度、情绪价值和表达质量，各评 0–4 分，逐条给理由并引用实际读取的材料。证据不足或违反用户要求的候选列为未评分。工具计算总分，同分按管理 Agent 给出的比较顺序，只推荐达到 13/20 的第一名。
 
-## 综合结论
-（管理 Agent 写的：两个平台的结果各有什么特点、为什么选这两个）
-
-## 推荐视频
-### 1. [【官方中英】2025年公认最好的【吴恩达机器学习课程】…](https://www.bilibili.com/video/BV1owrpYKEtP)
-- **平台**：哔哩哔哩
-- **作者**：吴恩达AI_AndrewNg
-- **数据**：播放 476.6万 · 时长 23:04:56 · 发布 2025-01-04
-- **推荐理由**：…
-- **链接**：<https://www.bilibili.com/video/BV1owrpYKEtP>
-
-## 候选对照
-（两个检索 Agent 各自汇报的 5 个视频，⭐ 为最终推荐）
-```
+选题与评分参考 [dsh-bili-whale 的选题器](https://github.com/Alterssss/dsh-bili-whale/blob/10af44cd4b8249de064e4b662aa2b8e73fb0c58e/tools/commands/feed.mjs)、[五项评分卡](https://github.com/Alterssss/dsh-bili-whale/blob/10af44cd4b8249de064e4b662aa2b8e73fb0c58e/tools/local/report/debrief-default.mjs) 和[分享门槛](https://github.com/Alterssss/dsh-bili-whale/blob/10af44cd4b8249de064e4b662aa2b8e73fb0c58e/tools/lib/share-policy.mjs)。本项目按主题主动检索，偏好和已看信息来自用户本轮提供的内容。原项目依赖账号的长期点赞、收藏反馈和浏览日记没有接入；缺少观看历史时，新颖度只参考本轮材料。
 
 ### 可选配置
 
@@ -124,58 +113,18 @@ DSH 里一个「预设」就是一个 Agent 的配方：人设 + 它能用的工
 
 **第三层：DSH 自带的能力。** 子 Agent 的创建与调度、完成通知、`present`（把文件作为交付物展示给用户），都直接用 DSH 的，没有重新造。
 
-一次完整的运行：
+每次检索返回一个会话内的批次号。两个子 Agent 将批次号、入围链接和材料编号报给管理 Agent。保存工具会核对本批全部候选的评分及引用，计算达标首选，再由 `present` 交付。某一平台失败时，报告按另一个平台的实际结果生成；两个平台均失败时，直接报告错误。
 
-```mermaid
-sequenceDiagram
-    actor U as 用户
-    participant M as 管理 Agent
-    participant B as B 站检索 Agent
-    participant Y as YouTube 检索 Agent
-    U->>M: 机器学习入门
-    par 同一条回复里同时分派
-        M->>B: bilibili_agent（关键词 + 要求）
-    and
-        M->>Y: youtube_agent（关键词 + 要求）
-    end
-    M-->>U: 已分派，等汇报（本轮结束）
-    B->>B: bilibili_search → 筛出 4–5 个
-    Y->>Y: youtube_search → 筛出 4–5 个
-    B-->>M: 完成通知 + 汇报
-    Y-->>M: 完成通知 + 汇报
-    M->>M: 比较，选出 1–2 个
-    M->>M: save_video_report → present
-    M-->>U: 结论 + 推荐文档
-```
+## 验证
 
-### 几个设计取舍
+| 命令 | 覆盖 |
+| --- | --- |
+| `npm test` | 离线验证平台解析、时间窗扩展、候选筛选、英文请求、材料与评分核验、低于门槛时零推荐 |
+| `npm run e2e` | 在真实 DSH Web 中安装插件、分派、发出检索请求、保存并交付报告。默认使用本地模型与站点夹具 |
+| `E2E_REAL_SITES=1 npm run e2e` | 请求真实站点；可另外指定 `E2E_REAL_MODEL=1` 和 `DEEPSEEK_API_KEY` 验证真实模型 |
+| `node bin/video-scout.mjs both 机器学习 --youtube-query "machine learning"` | 直接检查两站搜索接口。CLI 也可用 `DEEPSEEK_API_KEY` 自动翻译中文，`VIDEO_SCOUT_TRANSLATION_MODEL` 可覆盖翻译模型。DSH 会话直接使用宿主模型翻译 |
 
-**模型做决定，事实由代码兜底。** 子 Agent 用自然语言汇报，管理 Agent 再转述进文档——这一来一回里，模型可能把链接抄错，甚至编一个。所以检索工具每次返回结果时都在进程里登记一份（[`lib/run-store.js`](lib/run-store.js)），`save_video_report` 只接受登记过的链接，标题、作者、播放量也一律用登记的数据。管理 Agent 只需要说「选哪个、为什么」。传一个没检索到过的链接，工具会拒绝并列出可选项；「最多 2 个」这条要求也是工具里强制的，不只是写在人设里。
-
-**文档如实记录每个 Agent 做了什么。** 子 Agent 结束时，DSH 会发出一个带着它最终答复的事件；插件据此记下它汇报了哪几个视频。于是文档开头能写出「检索到 10 个、汇报 5 个、精选出 2 个」，候选对照表列的也正是子 Agent 汇报的那几个，而不是检索接口返回的全部。
-
-**并行分派，异步等待。** 两个子 Agent 同时出发。管理 Agent 分派后就结束这一轮，不轮询；哪个子 Agent 先完成，它的汇报就先把管理 Agent 唤醒，两份到齐再做决定。
-
-**一个平台失败不拖垮整体。** 检索失败时工具会给出原因和排障建议，子 Agent 如实上报，管理 Agent 基于另一个平台完成推荐，并在文档的备注里说明。
-
-**用宿主的多 Agent 机制，而不是自己写调度。** 子 Agent 的生命周期、并发上限、取消、在界面上的展示，DSH 都已经做好了。插件只负责声明「有哪些 Agent、各自能干什么」。
-
-## 验证过什么
-
-| 验证 | 怎么跑 | 覆盖 |
-| --- | --- | --- |
-| 单元测试 | `npm test` | 39 个用例，离线。WBI 签名（对官方样例）、两个平台的结果解析、各种失败路径、文档渲染、链接核对 |
-| 端到端测试 | `npm run e2e` | 在**真实的 DSH 0.2.2-rc.1** 里：全新安装 → 启动 → 用浏览器选预设、发关键词 → 检查派出了 2 个子 Agent、三个 Agent 工具各不相同、文档里的链接来自检索记录、文档作为交付物出现在对话里 |
-| 真实站点 | `E2E_REAL_SITES=1 npm run e2e`<br/>`node bin/video-scout.mjs both 机器学习` | 检索工具访问真实的 B 站和 YouTube |
-| 真实模型 | `E2E_REAL_MODEL=1 E2E_REAL_SITES=1 DEEPSEEK_API_KEY=… npm run e2e` | 用 DeepSeek-V4.1-Flash 完整跑了 5 次（3 次「机器学习入门」，另两次是「how transformers work」和「尤克里里入门教学」），都成功 |
-
-默认的端到端测试里，模型是一个照着人设演的脚本（[`test/e2e/fake-llm.mjs`](test/e2e/fake-llm.mjs)），所以不需要 API Key、结果可复现。它证明的是插件和 DSH 的对接没问题，不代表真实模型的表现。
-
-真实模型的 5 次运行里，从会话日志看行为一致：管理 Agent 在同一步里同时调用两个委派工具；每个检索 Agent 检索 1–2 次，再挑出 5 个汇报（汇报数量从第 2 次运行起才有记录）；管理 Agent 等两份汇报到齐后推荐 2 个，调用 `save_video_report` 和 `present` 各一次，没有工具报错。界面显示的用量：管理 Agent 的会话每次约 2.7–2.8 万 token，两个子 Agent 各 5 千左右。5 次不算多，换别的模型或关键词时表现可能不同。
-
-本地目录、`npm pack` 的压缩包、`github:` 三种安装方式都用端到端测试跑通过。
-
-跑端到端测试需要 `dsh` 命令和 [Playwright](https://playwright.dev/)（`npm i -g playwright && npx playwright install chromium`）；用 `DSH_BIN` 可以指定 `dsh` 的路径。
+端到端测试需要 Node ≥ 24.9、`dsh` 及 [Playwright](https://playwright.dev/) 的 Chromium。`DSH_BIN` 可指定 DSH 路径，`CHROMIUM_BIN` 可指定已有 Chromium。
 
 ## 目录
 
@@ -186,7 +135,9 @@ lib/
   youtube.js            插件入口：注册 youtube_search
   report.js             插件入口：注册 save_video_report
   search-tool.js        两个检索工具共用的工具定义
-  run-store.js          检索结果登记簿
+  selection.js          时间窗口、兴趣轮换和入围规则
+  scorecard.js          分项核验、排名和报告
+  run-store.js          批次与材料登记簿
   report-render.js      链接核对、Markdown 渲染
   sources/              B 站 / YouTube 的检索实现（不依赖 DSH，可单独使用）
 bin/video-scout.mjs     命令行：不经过 DSH 直接试检索
@@ -197,8 +148,8 @@ test/                   单元测试、夹具、端到端测试
 
 - **B 站风控。** 匿名检索偶尔会被拦（HTTP 412），云服务器的 IP 更容易遇到。稍等再试，或配置 `BILIBILI_COOKIE`。
 - **YouTube 需要能访问。** 国内网络要配 `HTTPS_PROXY`。
-- **YouTube 不能按发布时间排序。** 网页端已经不支持，所以 `youtube_search` 只提供「综合」和「播放量」两种排序。
-- **检索记录只在内存里。** 任务跑到一半重启 DSH，管理 Agent 再保存文档时对不上记录；工具会放行格式合法的链接，但在文档里标注「未核对」。
+- **YouTube 的时间窗口。** 官方 API 传入发布时间范围；免 Key 网页端用日期检索词缩小范围，再核验播放页发布日期。
+- **检索记录只在内存里。** 任务跑到一半重启 DSH，管理 Agent 再保存文档时对不上记录；需要重新检索对应平台。
 - **检索 Agent 还能看到一个 `working_directory` 工具。** 它是 DSH 全局注册的，不属于这个插件；实测中模型没有去用它。
 - **只在 DSH 0.2.2-rc.1 的 `web` profile 上测过。** DSH 还在预览阶段，接口可能变；`package.json` 里的 `engines.dsh` 据此限定了版本范围。
 - 检索用的是两个站点的网页端接口，不是官方开放 API（YouTube 配了 Key 时除外），站点改版可能导致失效。请只用于个人学习和演示。

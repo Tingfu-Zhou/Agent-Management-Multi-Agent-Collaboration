@@ -51,10 +51,10 @@ test('InnerTube 失败时退回解析搜索结果页', async () => {
   const data = fixture('youtube-innertube.json')
   const html = `<html><script>var ytInitialData = ${JSON.stringify(data)};</script><script>var x = "}";</script></html>`
   const fetch = fakeFetch({ '/youtubei/v1/search': () => new Response('nope', { status: 403 }), '/results': html })
-  const result = await searchYouTube('机器学习', { fetch, apiKey: '', limit: 3, order: 'views' })
+  const result = await searchYouTube('机器学习', { fetch, apiKey: '', englishKeyword: 'machine learning', limit: 3, order: 'views' })
   assert.equal(result.videos.length, 3)
   const page = new URL(fetch.calls[1].url)
-  assert.equal(page.searchParams.get('search_query'), '机器学习')
+  assert.equal(page.searchParams.get('search_query'), 'machine learning')
   assert.equal(page.searchParams.get('sp'), 'CAMSAhAB')
 })
 
@@ -130,4 +130,39 @@ test('小工具：ISO 时长与播放量解析', () => {
   assert.equal(parseCount('3.4亿'), 340000000)
   assert.equal(parseCount('无人观看'), null)
   assert.equal(parseCount('--'), null)
+})
+
+test('独立检索自动翻译中英混合主题，Data API 只收到英文', async t => {
+  const old = process.env.DEEPSEEK_API_KEY
+  t.after(() => old === undefined ? delete process.env.DEEPSEEK_API_KEY : (process.env.DEEPSEEK_API_KEY = old))
+  process.env.DEEPSEEK_API_KEY = 'test'
+  const fetch = fakeFetch({
+    '/chat/completions': { choices: [{ message: { content: 'LangGraph for beginners' } }] },
+    '/search?': { items: [] },
+  })
+  const v = await searchYouTube('LangGraph 入门', { fetch, apiKey: 'test' })
+  assert.equal(v.keyword, 'LangGraph for beginners')
+  assert.equal(fetch.calls.length, 2)
+  assert.equal(new URL(fetch.calls[1].url).searchParams.get('q'), 'LangGraph for beginners')
+  assert.equal(new URL(fetch.calls[1].url).searchParams.get('relevanceLanguage'), 'en')
+  await assert.rejects(searchYouTube('入门', { fetch, englishKeyword: 'still 中文' }), /英文/)
+  assert.equal(fetch.calls.length, 2)
+})
+
+test('已核实的字幕和可视模型的缩略图分别作为材料；未启用图像时不请求图片', async () => {
+  const { readYouTube } = await import('../lib/sources/youtube.js')
+  const fetch = fakeFetch({
+    '/timedtext': { events: [{segs:[{utf8:'One example.'}]}] },
+    'i.ytimg.com': () => new Response(new Uint8Array([1,2,3]), {headers:{'content-type':'image/jpeg'}}),
+  })
+  const video = {id:'abcdefghijk',description:'',tracks:[{languageCode:'en',baseUrl:'https://www.youtube.com/timedtext?v=abcdefghijk'}]}
+  const opts = {fetch,apiKey:''}
+  const textOnly = await readYouTube(video,opts)
+  assert.deepEqual(textOnly.material,[{source:'字幕节选',text:'One example.'}])
+  assert.equal(fetch.calls.length,1)
+  const image = {attachmentId:'image-1',mediaType:'image/jpeg',width:10,height:10,bytes:3}
+  const previewStore = {imageLimits:{maxImageBytes:1000,maxMessageImageBytes:1000},saveImage:async () => image}
+  const visual = await readYouTube(video,{...opts,previewStore})
+  assert.deepEqual(visual.material[1].attachment,image)
+  assert.equal(fetch.calls.length,3)
 })
