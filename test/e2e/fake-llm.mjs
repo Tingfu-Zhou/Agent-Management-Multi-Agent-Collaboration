@@ -37,14 +37,11 @@ function searchAgent(request, toolName, label) {
   if (!results.length) {
     const task = userTexts(request.messages).join('\n')
     const keyword = task.match(/关键词[：:]\s*([^\n，。,]+)/)?.[1]?.trim() ?? 'unknown'
-    return { text: `开始在 ${label} 检索「${keyword}」。`, calls: [{ name: toolName, input: { keyword, limit: 5 } }] }
+    const query = toolName === 'youtube_search' ? 'machine learning for beginners' : keyword
+    return { text: '开始检索', calls: [{ name: toolName, input: { keyword, queries: [query] } }] }
   }
   const last = results.at(-1)
-  const output = textOf(last.content)
-  if (last.is_error) return { text: `${label} 检索失败：${output}` }
-  // 工具返回 5 条，只挑前 4 条上报 —— 模拟真实子 Agent「检索到的比汇报的多」
-  const [, ...items] = output.split(/\n\n(?=\d+\. )/)
-  return { text: `${label} 检索结果汇报\n\n${items.slice(0, 4).join('\n\n')}\n\n本平台首选：第 1 个，与关键词最相关。` }
+  return { text: label + (last.is_error ? ' 检索失败：' : ' 检索汇报：') + textOf(last.content) }
 }
 
 /** 管理 Agent：按人设里的 8 个步骤往下走，走到哪一步完全由对话历史决定。 */
@@ -57,7 +54,7 @@ function managerAgent(request) {
   if (!used('bilibili_agent').length) {
     // 用户输入是第一条用户消息的第一个文本块（后面跟着的是 DSH 附加的运行时上下文）
     const keyword = texts[0]?.trim() ?? ''
-    const prompt = (site) => `请在${site}检索视频。关键词：${keyword}\n需要 4–5 个最相关的视频，按约定格式汇报。`
+    const prompt = (site) => `请在${site}检索视频。关键词：${keyword}\n请汇报本批全部入围视频和材料。`
     return {
       text: `收到关键词「${keyword}」，同时分派给两个检索 Agent。`,
       calls: [
@@ -78,20 +75,17 @@ function managerAgent(request) {
   const resultOf = (use) => results.find((r) => r.tool_use_id === use.id)
   if (!saves.length) {
     const all = texts.join('\n')
-    const bili = all.match(/https:\/\/www\.bilibili\.com\/video\/BV[0-9A-Za-z]{10}/)?.[0]
-    const tube = all.match(/https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}/)?.[0]
-    const keyword = used('bilibili_agent')[0].input.prompt.match(/关键词[：:]\s*([^\n]+)/)?.[1]?.trim() ?? ''
-    return {
-      text: '两份汇报都到齐了，各取一个最相关的，生成推荐文档。',
-      calls: [{
-        name: 'save_video_report',
-        input: {
-          keyword,
-          summary: 'B 站的结果以系统的中文课程为主，YouTube 的结果讲解更直观；两边各取相关度最高的一个。',
-          picks: [bili && { url: bili, reason: 'B 站检索 Agent 的首选，与关键词最相关。' }, tube && { url: tube, reason: 'YouTube 检索 Agent 的首选，讲解直观。' }].filter(Boolean),
-        },
-      }],
-    }
+    const batchIds = [...all.matchAll(/批次 ([0-9a-f-]{36})/g)].map(m => m[1])
+    const blocks = all.split(/\n(?=\d+\. )/).slice(1)
+    const assessments = blocks.flatMap(block => {
+      const url = block.match(/链接：(https:\/\/[^\s]+)/)?.[1]
+      if (!url) return []
+      return [{ url, reason: '根据本条材料比较学习内容与目标。', ...(block.includes('M1 ') ? {
+        scores: url.includes('bilibili') ? [3,3,2,2,3] : [4,4,2,2,3], materialIndex: 1 } : {}) }]
+    })
+    const keyword = used('bilibili_agent')[0].input.prompt.match(/关键词[：:]\s*([^\n]+)/)?.[1]?.trim()
+    return { text: '按同一张评分卡比较两份汇报。', calls: [{ name: 'save_video_report',
+      input: { keyword, batchIds: [...new Set(batchIds)], assessments } }] }
   }
   const saved = resultOf(saves.at(-1))
   const savedText = textOf(saved?.content)

@@ -17,7 +17,7 @@
  *   E2E_PLUGIN_SPEC   传给 dsh plugin add 的安装来源（默认是本仓库目录；可以换成 npm pack 出来的 .tgz 或 github:用户/仓库）
  *   E2E_REAL_SITES=1  检索工具访问真实的 B 站 / YouTube（模型仍然是假的），用来验证本机网络下工具可用
  *   E2E_REAL_MODEL=1  用真实的 DeepSeek 模型（需要 DEEPSEEK_API_KEY），看三个 Agent 在真模型下的实际表现；
- *                     这时结果不固定，只检查「生成了文档、推荐了 1–2 个、链接都对得上检索记录」
+ *                     这时结果不固定，只检查「生成了文档、推荐了 0–1 个、链接都对得上检索记录」
  *   E2E_KEYWORD       关键词（默认「机器学习入门」）
  *   E2E_SHOTS         截图输出目录（默认不截图）
  *   E2E_KEEP=1        结束后保留临时目录，方便排查
@@ -122,7 +122,7 @@ try {
   ok(`已启动：${url.replace(/token=.*/, 'token=…')}`)
 
   step('用浏览器走一遍用户路径')
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN || undefined })
   cleanups.push(() => browser.close())
   page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: 'zh-CN' })
   const shots = process.env.E2E_SHOTS
@@ -235,24 +235,18 @@ try {
   if (process.env.E2E_SHOTS) await writeFile(path.join(process.env.E2E_SHOTS, 'report.md'), report)
   assert.match(report, /^# 「.+」视频推荐/)
   const picks = [...report.matchAll(/^### \d+\. \[.+\]\((https:\/\/www\.(?:bilibili\.com\/video\/BV[0-9A-Za-z]{10}|youtube\.com\/watch\?v=[\w-]{11}))\)$/gm)].map((match) => match[1])
-  assert.ok(picks.length >= 1 && picks.length <= 2, `文档应当推荐 1–2 个视频，实际 ${picks.length} 个`)
-  // 子 Agent 汇报的比检索到的少时，开头写的是「检索到 N 个、汇报 M 个」；一样多时写「从 … 候选里精选出」
-  assert.match(report, /哔哩哔哩检索到 \d+ 个、汇报 \d+ 个；YouTube 检索到 \d+ 个、汇报 \d+ 个。管理 Agent 从中精选出 [12] 个|从哔哩哔哩 \d+ 个、YouTube \d+ 个候选里精选出 [12] 个/)
-  assert.ok(!report.includes('没有对上检索记录'), '子 Agent 的检索记录应当能被管理 Agent 的写文档工具查到')
-  if (!REAL_MODEL) {
-    // 假模型固定各取一个：第 1 个来自 B 站，第 2 个来自 YouTube
-    assert.equal(picks.length, 2)
-    assert.match(picks[0], /bilibili\.com/)
-    assert.match(picks[1], /youtube\.com/)
-  }
+  assert.ok(picks.length <= 1, '只允许达标第一名')
+  assert.match(report, /信息密度 \| 偏好交集 \| 新颖度 \| 情绪价值 \| 表达质量/)
   if (!REAL_SITES && !REAL_MODEL) {
-    // 假视频站的内容是固定的，可以精确核对标题与链接
-    assert.match(report, /### 1\. \[【机器学习】动手学深度学习 \\\| 00 预告 & 课程安排\]\(https:\/\/www\.bilibili\.com\/video\/BV1if4y147hS\)/)
-    assert.match(report, /### 2\. \[But what is a neural network\? \\\| Deep learning chapter 1\]\(https:\/\/www\.youtube\.com\/watch\?v=aircAruvnKk\)/)
-    // 假模型的子 Agent 各检索到 5 个、只汇报 4 个：DSH 的 subagent/end 事件被插件收到，候选表各列 4 行
-    assert.match(report, /哔哩哔哩检索到 5 个、汇报 4 个；YouTube 检索到 5 个、汇报 4 个。管理 Agent 从中精选出 2 个/)
-    assert.equal((report.match(/^\| \d+ \| /gm) ?? []).length, 8, '候选表应当只列子 Agent 汇报的 4 + 4 个')
-    assert.ok(!report.includes('BV1Wv411h7kN') && !report.includes('LIVEstrm00A'), '没被汇报的第 5 个不应出现在文档里')
+    assert.equal(picks.length, 1)
+    assert.match(picks[0], /youtube\.com/)
+    assert.match(report, /15\/20/)
+    assert.match(report, /### 哔哩哔哩/)
+    assert.match(report, /### YouTube/)
+    assert.ok(sites.queries.some(q => q.platform === 'bilibili' && q.query === KEYWORD))
+    const english = sites.queries.filter(q => q.platform === 'youtube')
+    assert.ok(english.length && english.every(q => /^machine learning for beginners(?: after:|$)/.test(q.query)))
+    assert.ok(sites.hits.includes('GET /watch') && sites.hits.includes('GET /x/web-interface/view'))
   }
   ok(`文档 ${reports[0]}：推荐了 ${picks.length} 个视频，标题、链接都来自检索记录，并附子 Agent 所汇报视频的对照表`)
 

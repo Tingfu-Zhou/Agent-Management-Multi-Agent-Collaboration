@@ -14,14 +14,14 @@ import { searchBilibili } from '../lib/sources/bilibili.js'
 import { searchYouTube } from '../lib/sources/youtube.js'
 import { renderSearchResult } from '../lib/search-tool.js'
 
-const USAGE = '用法：node bin/video-scout.mjs <bilibili|youtube|both> <关键词> [--limit 5] [--order relevance|views|newest] [--json]'
+const USAGE = '用法：node bin/video-scout.mjs <bilibili|youtube|both> <关键词> [--youtube-query "English keywords"] [--limit 5] [--order relevance|views|newest] [--json]'
 const SOURCES = { bilibili: searchBilibili, youtube: searchYouTube }
 
 let parsed
 try {
   parsed = parseArgs({
     allowPositionals: true,
-    options: { limit: { type: 'string' }, order: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: { 'youtube-query': { type: 'string' }, limit: { type: 'string' }, order: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   })
 } catch (error) {
   console.error(`${error.message}\n${USAGE}`)
@@ -37,7 +37,7 @@ if (parsed.values.help || !keyword || !platforms.every((name) => Object.hasOwn(S
 
 const options = { limit: parsed.values.limit === undefined ? undefined : Number(parsed.values.limit), order: parsed.values.order }
 // 两个平台并行检索；一个失败不影响另一个
-const settled = await Promise.allSettled(platforms.map((name) => SOURCES[name](keyword, options)))
+const settled = await Promise.allSettled(platforms.map((name) => SOURCES[name](keyword, name === 'youtube' ? { ...options, englishKeyword: parsed.values['youtube-query'] } : options)))
 let failures = 0
 const output = []
 settled.forEach((outcome, index) => {
