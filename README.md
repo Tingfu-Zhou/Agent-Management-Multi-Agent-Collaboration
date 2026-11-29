@@ -88,6 +88,19 @@ HTTPS_PROXY=http://127.0.0.1:7897
 | `BILIBILI_COOKIE` | 浏览器登录 B 站后复制的 Cookie。匿名检索被风控（报 412）时再配 |
 | `YOUTUBE_API_KEY` | YouTube Data API v3 的 Key。配了就走官方接口，不配走免 Key 检索 |
 
+#### 在 Windows 上配置 YouTube Data API v3
+
+如果 YouTube 子 Agent 能搜到视频，却提示“播放页未返回该视频的详情”，可以启用官方接口来核验发布日期、时长和简介。
+
+1. 在 Google Cloud 项目中启用 **YouTube Data API v3**，然后为该项目创建 API Key。[Google 官方指南](https://developers.google.com/youtube/v3/getting-started?hl=zh-cn)
+2. 打开 `%USERPROFILE%\.dsh\.env`，加入下面这行，并将等号右侧的占位符替换为自己的 Key。
+
+   ```dotenv
+   YOUTUBE_API_KEY=你的Google_API_Key
+   ```
+
+3. 保存文件并完全重启 DSH。如果用的是网页版，在启动 DSH 的终端按 `Ctrl+C`，再运行 `dsh web`。新建会话，单独选择 **YouTube 检索 Agent**，试着发送“请找最近一周的 AI 新闻视频，列出核验过的标题、发布日期和链接”。
+
 ## 它是怎么工作的
 
 整个插件分三层，每层都很薄。
