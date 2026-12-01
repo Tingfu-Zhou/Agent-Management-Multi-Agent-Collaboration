@@ -50,12 +50,16 @@ test('数量与格式校验：空、超过 2 个、缺理由、不是视频链�
   assert.equal(resolvePicks([{ url: B1.url, reason: 'a' }, { url: B1.url + '?p=1', reason: 'b' }], candidates()).picks.length, 1)
 })
 
-test('没有任何检索记录时放行合法链接，但标记为未核对', () => {
-  const { picks, errors } = resolvePicks([{ url: Y1.url, reason: 'r', title: 'T' }], new Map())
-  assert.deepEqual(errors, [])
-  assert.equal(picks[0].verified, false)
-  assert.equal(picks[0].title, 'T')
-  assert.equal(picks[0].platform, 'youtube')
+test('独立报告只接受登记过且播放量达标的视频', () => {
+  const requested = [{ url: Y1.url, reason: 'r', views: 1000 }]
+  const absent = resolvePicks(requested, new Map())
+  assert.deepEqual(absent.picks, [])
+  assert.match(absent.errors[0], /重新检索/)
+  for (const views of [42, null]) {
+    const result = resolvePicks(requested, new Map([['youtube', [{ ...Y1, views }]]]))
+    assert.deepEqual(result.picks, [])
+    assert.match(result.errors[0], /300/)
+  }
 })
 
 test('渲染出的文档包含推荐、链接、理由和全部候选对照表', () => {
@@ -99,12 +103,12 @@ test('没有汇报记录（或汇报的就是全部）时，沿用「从 … 候
   }
 })
 
-test('备注、未核对标记、没有候选时的版式', () => {
+test('没有候选时的备注和零推荐版式', () => {
   const { picks } = resolvePicks([{ url: Y1.url, reason: 'r' }], new Map())
   const doc = renderReport({ keyword: 'k', summary: '', picks, candidates: new Map(), notes: 'B 站检索失败：风控', date: new Date(2026, 0, 2, 3, 4, 5) })
-  assert.match(doc, /综合 B 站、YouTube 两个检索 Agent 的汇报，精选出 1 个/)
+  assert.match(doc, /综合 B 站、YouTube 两个检索 Agent 的汇报，精选出 0 个/)
   assert.match(doc, /## 综合结论\n\n（无）/)
-  assert.match(doc, /没有对上检索记录/)
+  assert.ok(!doc.includes(Y1.url))
   assert.ok(!doc.includes('## 候选对照'))
   assert.match(doc, /## 备注\n\nB 站检索失败：风控\n$/)
 })

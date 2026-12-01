@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { searchYouTube, extractVideos, parseInitialData, parseIsoDuration } from '../lib/sources/youtube.js'
+import { searchYouTube, verifyYouTube, extractVideos, parseInitialData, parseIsoDuration } from '../lib/sources/youtube.js'
+import { discover } from '../lib/selection.js'
 import { VideoSearchError, parseCount } from '../lib/sources/shared.js'
 import { fixture, fakeFetch } from './helpers.mjs'
 
@@ -117,6 +118,60 @@ test('Data API 报错时不泄露 Key', async () => {
     assert.ok(!error.message.includes('SECRET_KEY_123') && !error.hint.includes('SECRET_KEY_123'))
     return true
   })
+})
+
+test('Data API 推荐在近期结果不达标时检索更早区间，只读取达标视频', async () => {
+  const now = Date.UTC(2026, 6, 10, 12)
+  const day = 86400000
+  const date = age => new Date(now - age * day).toISOString()
+  const counts = new Map([['new________', '47'], ['hidden_____', undefined],
+    ['older______', '300'], ['second_____', '520']])
+  const snippet = id => ({ title: 'RAG example', publishedAt: date(id === 'older______' || id === 'second_____' ? 5 : 1) })
+  const windows = []
+  const fetch = fakeFetch({
+    '/search?': ({ url }) => {
+      const params = new URL(url).searchParams
+      const before = params.get('publishedBefore')
+      windows.push([params.get('publishedAfter'), before])
+      const ids = before === date(3) ? ['older______', 'second_____'] : ['new________', 'hidden_____']
+      return { items: ids.map(id => ({ id: { videoId: id }, snippet: snippet(id) })) }
+    },
+    '/videos?': ({ url }) => ({ items: new URL(url).searchParams.get('id').split(',').map(id => ({
+      id, snippet: snippet(id), statistics: { viewCount: counts.get(id) }, contentDetails: { duration: 'PT5M' },
+    })) }),
+  })
+  const options = { apiKey: 'test', fetch }
+  const readIds = []
+  const result = await discover({ interests: ['RAG'], now,
+    search: (term, opts) => searchYouTube(term, { ...options, ...opts }),
+    verify: v => verifyYouTube(v, options),
+    read: async v => { readIds.push(v.id); return { material: [], missing: [] } },
+  })
+  assert.deepEqual(windows, [[date(3), date(0)], [date(7), date(3)]])
+  assert.equal(result.found, 4)
+  assert.deepEqual(readIds.sort(), ['older______', 'second_____'])
+  assert.deepEqual(result.videos.map(v => v.views).sort((a, b) => a - b), [300, 520])
+  assert.equal(fetch.calls.length, 4)
+})
+
+test('免 Key 检索较早日期段，并优先采用播放页的最新计数', async () => {
+  const id = 'abcdefghijk'
+  let playerViews = '42'
+  const fetch = fakeFetch({
+    '/youtubei/v1/search': fixture('youtube-innertube.json'),
+    '/watch?': () => 'var ytInitialPlayerResponse = ' + JSON.stringify({
+      videoDetails: { videoId: id, viewCount: playerViews },
+    }) + ';',
+  })
+  const options = { fetch, apiKey: '', days: 7, minAgeDays: 3, now: Date.UTC(2026, 6, 10, 12) }
+  await searchYouTube('RAG', options)
+  assert.equal(JSON.parse(fetch.calls[0].body).query, 'RAG after:2026-07-02 before:2026-07-08')
+  assert.equal((await verifyYouTube({ id, views: 900 }, options)).views, 42)
+  playerViews = '300'
+  assert.equal((await verifyYouTube({ id, views: null }, options)).views, 300)
+  playerViews = undefined
+  assert.equal((await verifyYouTube({ id, views: 301 }, options)).views, 301)
+  assert.equal((await verifyYouTube({ id, views: null }, options)).views, null)
 })
 
 test('小工具：ISO 时长与播放量解析', () => {

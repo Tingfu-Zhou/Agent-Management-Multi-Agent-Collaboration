@@ -82,6 +82,15 @@ test('limit 与 order 生效；第二次检索复用缓存的会话', async () =
   assert.equal(fetch.calls.length, 4, '第二次只多打 1 个请求')
 })
 
+test('扩窗检索较早的 B 站视频，避免按最新排序时重复第一页', async () => {
+  const fetch = fakeFetch(routes())
+  const now = Date.UTC(2026, 6, 10)
+  await searchBilibili('机器学习', { fetch, cookie: '', now, days: 7, minAgeDays: 3, order: 'newest' })
+  const params = new URL(fetch.calls.at(-1).url).searchParams
+  assert.equal(Number(params.get('pubtime_begin_s')), now / 1000 - 7 * 86400)
+  assert.equal(Number(params.get('pubtime_end_s')), now / 1000 - 3 * 86400)
+})
+
 test('自带 buvid3 的 Cookie 会原样使用，不再请求匿名标识', async () => {
   const fetch = fakeFetch(routes())
   await searchBilibili('x', { fetch, cookie: 'SESSDATA=abc; buvid3=MINE' })
